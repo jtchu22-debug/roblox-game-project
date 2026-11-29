@@ -67,6 +67,7 @@ export type HudRect = {
 export type GameplayHudLayout = {
 	IsTouchLayout: boolean,
 	IsCompactPortrait: boolean,
+	IsCompactTopStrip: boolean,
 	TravelBar: HudRect,
 	Ledger: HudRect,
 	UtilityBar: HudRect,
@@ -80,11 +81,23 @@ export type GameplayHudLayout = {
 
 export type BeaconActionKind = "Hatch" | "CrackMeteor" | "Incubate" | "PlaceInPen"
 
+export type MeteorBeaconCandidate = {
+	Model: Model?,
+	UID: string,
+	Trait: Types.MeteorTraitId,
+	Position: Vector3,
+	IsStarter: boolean,
+	OwnerUserId: number,
+	LuredByUserId: number,
+	PromptEnabled: boolean,
+}
+
 export type BeaconContext = {
 	NowClock: number,
 	ReadyIncubatorSlot: string?,
 	ReadyIncubatorInRange: boolean,
 	NearbyMeteorModel: Model?,
+	NearbyMeteorUID: string?,
 	NearbyMeteorTrait: Types.MeteorTraitId?,
 	NearbyMeteorLockedUpgradeId: Types.UpgradeId?,
 	FreeIncubatorSlot: string?,
@@ -130,6 +143,7 @@ type TimerBinding = {
 }
 
 local WIDE_TOP_HUD_MIN_WIDTH = 560
+local DESKTOP_SINGLE_ROW_MIN_WIDTH = 720
 local NARROW_BAG_DRAWER_MAX_WIDTH = 460
 local ACTION_TRAY_WIDTH = 288
 local SETTINGS_DRAWER_HEIGHT = 272
@@ -189,7 +203,8 @@ local beaconActionButton: TextButton? = nil
 local beaconStroke: UIStroke? = nil
 local currentBeaconState: BeaconState? = nil
 local beaconPulsePhase = false
-local meteorActionHandler: ((meteorModel: Model) -> boolean)? = nil
+local meteorActionHandler: ((meteorModel: Model, expectedUID: string?) -> boolean)? = nil
+local beaconCrackDispatcher: ((expectedUID: string?, handler: ((Model, string?) -> boolean)?) -> boolean)? = nil
 
 local bagDrawer: Frame? = nil
 local bagCapacityLabel: TextLabel? = nil
@@ -442,6 +457,7 @@ function UIController.ComputeGameplayHudLayout(safeWidth: number, safeHeight: nu
 		return {
 			IsTouchLayout = isTouch,
 			IsCompactPortrait = true,
+			IsCompactTopStrip = false,
 			TravelBar = { X = travelX, Y = 6, Width = travelW, Height = 46 },
 			Ledger = { X = 8, Y = 58, Width = ledgerW, Height = 46 },
 			UtilityBar = { X = utilX, Y = 58, Width = utilW, Height = 46 },
@@ -454,21 +470,24 @@ function UIController.ComputeGameplayHudLayout(safeWidth: number, safeHeight: nu
 		}
 	end
 
-	if isTouch then
+	-- Use the compact upper-strip layout for Touch viewports AND narrow Keyboard/Gamepad windows (< 720px)
+	-- so the Beacon never clips off-screen at 560-719px widths.
+	if isTouch or w < DESKTOP_SINGLE_ROW_MIN_WIDTH then
 		local travelW = 218
 		local travelX = w - 8 - travelW
 		local utilW = 158
 		local utilX = travelX - 6 - utilW
-		local ledgerW = math.clamp(utilX - 14, 160, 250)
+		local ledgerW = math.clamp(utilX - 14, 150, 250)
 		local settingsW = 278
-		local beaconW = math.clamp(w - 310, 220, 320)
+		local beaconW = if isTouch then math.clamp(w - 310, 220, 320) else math.clamp(w - 24, 240, 420)
 		return {
-			IsTouchLayout = true,
+			IsTouchLayout = isTouch,
 			IsCompactPortrait = false,
+			IsCompactTopStrip = true,
 			TravelBar = { X = travelX, Y = 6, Width = travelW, Height = 46 },
 			UtilityBar = { X = utilX, Y = 6, Width = utilW, Height = 46 },
 			Ledger = { X = 8, Y = 6, Width = ledgerW, Height = 46 },
-			Beacon = { X = math.floor((w - beaconW) * 0.5), Y = h - 54, Width = beaconW, Height = 44 },
+			Beacon = { X = math.floor((w - beaconW) * 0.5), Y = h - 54, Width = beaconW, Height = if isTouch then 44 else 46 },
 			ToastY = 58,
 			PerfOverlayY = 58,
 			SettingsX = w - 8 - settingsW,
@@ -483,13 +502,14 @@ function UIController.ComputeGameplayHudLayout(safeWidth: number, safeHeight: nu
 	local utilW = 188
 	local utilX = 12 + ledgerW + 8
 	local minBeaconX = utilX + utilW + 12
-	local maxBeaconW = math.max(220, w - minBeaconX - 12)
+	local maxBeaconW = math.max(240, w - minBeaconX - 12)
 	local beaconW = math.min(maxBeaconW, math.clamp(math.floor(w * 0.34), 240, 420))
 	local beaconX = math.clamp(math.floor((w - beaconW) * 0.5), minBeaconX, math.max(minBeaconX, w - beaconW - 12))
 	local settingsW = 278
 	return {
 		IsTouchLayout = false,
 		IsCompactPortrait = false,
+		IsCompactTopStrip = false,
 		TravelBar = { X = travelX, Y = 8, Width = travelW, Height = 46 },
 		Ledger = { X = 12, Y = h - 66, Width = ledgerW, Height = 54 },
 		UtilityBar = { X = utilX, Y = h - 66, Width = utilW, Height = 54 },
@@ -506,8 +526,8 @@ function UIController.ComputeDrawerLayout(safeWidth: number, safeHeight: number)
 	local w = if typeof(safeWidth) == "number" and safeWidth == safeWidth and safeWidth > 0 then safeWidth else 320
 	local h = if typeof(safeHeight) == "number" and safeHeight == safeHeight and safeHeight > 0 then safeHeight else 568
 	local hudL = UIController.ComputeGameplayHudLayout(w, h, currentInputMode)
-	local topClear = if hudL.IsCompactPortrait then 112 elseif hudL.IsTouchLayout then 58 else 62
-	local bottomClear = if hudL.IsCompactPortrait or hudL.IsTouchLayout then 10 else 74
+	local topClear = if hudL.IsCompactPortrait then 112 elseif hudL.IsCompactTopStrip then 58 else 62
+	local bottomClear = if hudL.IsCompactPortrait then 10 elseif hudL.IsCompactTopStrip then 58 else 74
 	local availH = math.max(180, h - topClear - bottomClear)
 	local drawerW = math.clamp(math.floor(w * 0.94), math.min(280, w - 12), 600)
 	local drawerH = math.clamp(math.floor(h * 0.72), math.min(210, availH), math.min(520, availH))
@@ -592,7 +612,7 @@ local function sizeHudButtonsForLayout(hudL: GameplayHudLayout): ()
 		if guideButton ~= nil then
 			guideButton.Size = UDim2.fromOffset(72, utilBtnH)
 		end
-	elseif hudL.IsTouchLayout then
+	elseif hudL.IsCompactTopStrip then
 		if hubButton ~= nil then
 			hubButton.Size = UDim2.fromOffset(76, travelBtnH)
 		end
@@ -1037,8 +1057,57 @@ local function updateSettingsTogglesUI(muted: boolean, reducedMotion: boolean): 
 	updatePerfToggleButtonUI()
 end
 
-function UIController.SetMeteorActionHandler(handler: ((meteorModel: Model) -> boolean)?): ()
+function UIController.SetMeteorActionHandler(handler: ((meteorModel: Model, expectedUID: string?) -> boolean)?): ()
 	meteorActionHandler = handler
+end
+
+function UIController.SelectBeaconMeteorCandidate(
+	candidates: { MeteorBeaconCandidate },
+	playerUserId: number,
+	playerPos: Vector3,
+	ownedUpgrades: { [string]: boolean }?
+): (MeteorBeaconCandidate?, Types.UpgradeId?)
+	local upgrades = ownedUpgrades or {}
+	local bestEligible: MeteorBeaconCandidate? = nil
+	local bestEligibleDist = Constants.MAX_CRACK_START_DISTANCE
+	local bestBlocked: MeteorBeaconCandidate? = nil
+	local bestBlockedDist = Constants.MAX_CRACK_START_DISTANCE
+	local bestBlockedUpgrade: Types.UpgradeId? = nil
+
+	for _, cand in ipairs(candidates) do
+		local starterOk = not cand.IsStarter or cand.OwnerUserId == playerUserId
+		local lureOk = cand.LuredByUserId == 0 or cand.LuredByUserId == playerUserId
+		if cand.UID ~= "" and cand.PromptEnabled and starterOk and lureOk then
+			local dist = (playerPos - cand.Position).Magnitude
+			if dist == dist and dist <= Constants.MAX_CRACK_START_DISTANCE then
+				local mDef = MeteorConfig.ById[cand.Trait]
+				if mDef ~= nil then
+					local reqUpgrade = mDef.RequiredUpgradeId
+					local toolOwned = reqUpgrade == nil or upgrades[reqUpgrade] == true
+					if toolOwned then
+						if bestEligible == nil or dist < bestEligibleDist then
+							bestEligible = cand
+							bestEligibleDist = dist
+						end
+					else
+						if bestBlocked == nil or dist < bestBlockedDist then
+							bestBlocked = cand
+							bestBlockedDist = dist
+							bestBlockedUpgrade = reqUpgrade
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if bestEligible ~= nil then
+		return bestEligible, nil
+	end
+	if bestBlocked ~= nil then
+		return bestBlocked, bestBlockedUpgrade
+	end
+	return nil, nil
 end
 
 function UIController.ComputeBeaconState(dto: Types.OwnerStateDTO?, ctx: BeaconContext): BeaconState
@@ -1091,58 +1160,29 @@ function UIController.ComputeBeaconState(dto: Types.OwnerStateDTO?, ctx: BeaconC
 
 	local freePen = ctx.FreePenSlot or findEmptyUnlockedPen(dto)
 	local freeIncubator = ctx.FreeIncubatorSlot or findEmptyUnlockedIncubator(dto)
+	local hasAnyReadyHatch = hasMatureIncubator or ctx.ReadyIncubatorSlot ~= nil
 
-	-- 1. Ready Incubator (highest priority)
-	if hasMatureIncubator or ctx.ReadyIncubatorSlot ~= nil then
-		if ctx.ReadyIncubatorInRange and matureSlotId ~= nil then
-			return {
-				Visible = true,
-				Text = "Hatch Ready at your Incubator!",
-				TextColor = PALETTE.StarlightGold,
-				ActionKind = "Hatch",
-				ActionLabel = "Hatch Ready",
-				ActionTargetId = matureSlotId,
-				ActionItemUID = nil,
-				ActionColor = PALETTE.StarlightGold,
-				ArtEntry = ArtAssetConfig.GetUpgradeArt("Incubator_2"),
-				PulseAmber = true,
-			}
-		end
+	-- 1. In-Range Ready Incubator (highest priority)
+	if hasAnyReadyHatch and ctx.ReadyIncubatorInRange and matureSlotId ~= nil then
 		return {
 			Visible = true,
-			Text = "Head to your Incubator — Hatch Ready!",
+			Text = "Hatch Ready at your Incubator!",
 			TextColor = PALETTE.StarlightGold,
-			ActionKind = nil,
-			ActionLabel = nil,
-			ActionTargetId = nil,
+			ActionKind = "Hatch",
+			ActionLabel = "Hatch Ready",
+			ActionTargetId = matureSlotId,
 			ActionItemUID = nil,
-			ActionColor = nil,
+			ActionColor = PALETTE.StarlightGold,
 			ArtEntry = ArtAssetConfig.GetUpgradeArt("Incubator_2"),
 			PulseAmber = true,
 		}
 	end
 
-	-- 2. Nearby Active Meteor (in range)
-	if ctx.NearbyMeteorTrait ~= nil then
+	-- 2A. Nearby Eligible Active Meteor (in range, enabled RescuePrompt, tool unlocked)
+	if ctx.NearbyMeteorTrait ~= nil and ctx.NearbyMeteorLockedUpgradeId == nil then
 		local trait = ctx.NearbyMeteorTrait
 		local meteorDef = MeteorConfig.ById[trait]
 		local meteorArt = ArtAssetConfig.GetMeteorArt(trait)
-		if ctx.NearbyMeteorLockedUpgradeId ~= nil then
-			local upDef = (UpgradeConfig.ById :: { [string]: Types.UpgradeDefinition })[ctx.NearbyMeteorLockedUpgradeId]
-			local upName = if upDef ~= nil then upDef.DisplayName else tostring(ctx.NearbyMeteorLockedUpgradeId)
-			return {
-				Visible = true,
-				Text = string.format("Needs %s (Hub Workbench)", upName),
-				TextColor = PALETTE.EmberCoral,
-				ActionKind = nil,
-				ActionLabel = nil,
-				ActionTargetId = nil,
-				ActionItemUID = nil,
-				ActionColor = nil,
-				ArtEntry = meteorArt,
-				PulseAmber = false,
-			}
-		end
 		local label = if trait == "Astral"
 			then "Crack Astral"
 			elseif trait == "Frost" then "Crack Frost"
@@ -1158,14 +1198,14 @@ function UIController.ComputeBeaconState(dto: Types.OwnerStateDTO?, ctx: BeaconC
 			ActionKind = "CrackMeteor",
 			ActionLabel = label,
 			ActionTargetId = trait,
-			ActionItemUID = nil,
+			ActionItemUID = ctx.NearbyMeteorUID,
 			ActionColor = actionColor,
 			ArtEntry = meteorArt,
 			PulseAmber = trait == "Astral",
 		}
 	end
 
-	-- 3. Pod in Bag + Free Incubator in range
+	-- 2B. Pod in Bag + Free Incubator in range
 	if firstPodUID ~= nil and freeIncubator ~= nil and ctx.FreeIncubatorInRange then
 		return {
 			Visible = true,
@@ -1181,7 +1221,7 @@ function UIController.ComputeBeaconState(dto: Types.OwnerStateDTO?, ctx: BeaconC
 		}
 	end
 
-	-- 4. Hatched Critter in Bag + Free Pen in range
+	-- 2C. Hatched Critter in Bag + Free Pen in range
 	if firstHatchedUID ~= nil and freePen ~= nil and ctx.FreePenInRange then
 		return {
 			Visible = true,
@@ -1193,6 +1233,41 @@ function UIController.ComputeBeaconState(dto: Types.OwnerStateDTO?, ctx: BeaconC
 			ActionItemUID = firstHatchedUID,
 			ActionColor = PALETTE.MeadowMint,
 			ArtEntry = ArtAssetConfig.GetUpgradeArt("PenSlot_2"),
+			PulseAmber = false,
+		}
+	end
+
+	-- 3. Out-of-Range Ready Incubator reminder (shown only when no usable nearby action exists)
+	if hasAnyReadyHatch then
+		return {
+			Visible = true,
+			Text = "Head to your Incubator — Hatch Ready!",
+			TextColor = PALETTE.StarlightGold,
+			ActionKind = nil,
+			ActionLabel = nil,
+			ActionTargetId = nil,
+			ActionItemUID = nil,
+			ActionColor = nil,
+			ArtEntry = ArtAssetConfig.GetUpgradeArt("Incubator_2"),
+			PulseAmber = true,
+		}
+	end
+
+	-- 4. Tool-locked nearby Meteor hint
+	if ctx.NearbyMeteorTrait ~= nil and ctx.NearbyMeteorLockedUpgradeId ~= nil then
+		local meteorArt = ArtAssetConfig.GetMeteorArt(ctx.NearbyMeteorTrait)
+		local upDef = (UpgradeConfig.ById :: { [string]: Types.UpgradeDefinition })[ctx.NearbyMeteorLockedUpgradeId]
+		local upName = if upDef ~= nil then upDef.DisplayName else tostring(ctx.NearbyMeteorLockedUpgradeId)
+		return {
+			Visible = true,
+			Text = string.format("Needs %s (Hub Workbench)", upName),
+			TextColor = PALETTE.EmberCoral,
+			ActionKind = nil,
+			ActionLabel = nil,
+			ActionTargetId = nil,
+			ActionItemUID = nil,
+			ActionColor = nil,
+			ArtEntry = meteorArt,
 			PulseAmber = false,
 		}
 	end
@@ -1281,39 +1356,49 @@ local function gatherBeaconContext(dto: Types.OwnerStateDTO?, nowClock: number):
 	end
 
 	local nearbyMeteor: Model? = nil
+	local nearbyUID: string? = nil
 	local nearbyTrait: Types.MeteorTraitId? = nil
 	local nearbyLocked: Types.UpgradeId? = nil
 	local player = Players.LocalPlayer
 	local char = if player ~= nil then player.Character else nil
 	local rootPart = if char ~= nil then char:FindFirstChild("HumanoidRootPart") else nil
 	if player ~= nil and rootPart ~= nil and rootPart:IsA("BasePart") then
-		local bestDist = Constants.MAX_CRACK_START_DISTANCE
+		local candidates: { MeteorBeaconCandidate } = {}
 		for _, inst in ipairs(CollectionService:GetTagged(Constants.TAG_ACTIVE_METEOR)) do
 			if inst:IsA("Model") then
-				local isStarter = inst:GetAttribute("IsStarter") == true
-				local ownerId = inst:GetAttribute("OwnerUserId")
-				local luredBy = inst:GetAttribute("LuredByUserId")
-				local starterOk = not isStarter or ownerId == player.UserId
-				local lureOk = typeof(luredBy) ~= "number" or luredBy == 0 or luredBy == player.UserId
-				if starterOk and lureOk then
-					local pivotPos = inst:GetPivot().Position
-					local dist = (rootPart.Position - pivotPos).Magnitude
-					if dist <= bestDist then
-						local rawTrait = inst:GetAttribute("Trait")
-						if typeof(rawTrait) == "string" and (MeteorConfig.ById :: { [string]: Types.MeteorTraitDefinition })[rawTrait] ~= nil then
-							bestDist = dist
-							nearbyMeteor = inst
-							nearbyTrait = rawTrait :: Types.MeteorTraitId
-						end
-					end
+				local rawUid = inst:GetAttribute("MeteorUID")
+				local rawTrait = inst:GetAttribute("Trait")
+				local rescuePrompt = inst:FindFirstChild("RescuePrompt", true)
+				local promptEnabled = rescuePrompt ~= nil and rescuePrompt:IsA("ProximityPrompt") and rescuePrompt.Enabled
+				if typeof(rawUid) == "string" and rawUid ~= "" and typeof(rawTrait) == "string"
+					and (MeteorConfig.ById :: { [string]: Types.MeteorTraitDefinition })[rawTrait] ~= nil
+				then
+					local ownerAttr = inst:GetAttribute("OwnerUserId")
+					local luredAttr = inst:GetAttribute("LuredByUserId")
+					table.insert(candidates, {
+						Model = inst,
+						UID = rawUid,
+						Trait = rawTrait :: Types.MeteorTraitId,
+						Position = inst:GetPivot().Position,
+						IsStarter = inst:GetAttribute("IsStarter") == true,
+						OwnerUserId = if typeof(ownerAttr) == "number" then ownerAttr else 0,
+						LuredByUserId = if typeof(luredAttr) == "number" then luredAttr else 0,
+						PromptEnabled = promptEnabled,
+					})
 				end
 			end
 		end
-		if nearbyTrait ~= nil and dto ~= nil then
-			local mDef = MeteorConfig.ById[nearbyTrait]
-			if mDef.RequiredUpgradeId ~= nil and dto.Upgrades[mDef.RequiredUpgradeId] ~= true then
-				nearbyLocked = mDef.RequiredUpgradeId
-			end
+		local selected, lockedUp = UIController.SelectBeaconMeteorCandidate(
+			candidates,
+			player.UserId,
+			rootPart.Position,
+			if dto ~= nil then dto.Upgrades else nil
+		)
+		if selected ~= nil then
+			nearbyMeteor = selected.Model
+			nearbyUID = selected.UID
+			nearbyTrait = selected.Trait
+			nearbyLocked = lockedUp
 		end
 	end
 
@@ -1322,6 +1407,7 @@ local function gatherBeaconContext(dto: Types.OwnerStateDTO?, nowClock: number):
 		ReadyIncubatorSlot = readySlot,
 		ReadyIncubatorInRange = readyInRange,
 		NearbyMeteorModel = nearbyMeteor,
+		NearbyMeteorUID = nearbyUID,
 		NearbyMeteorTrait = nearbyTrait,
 		NearbyMeteorLockedUpgradeId = nearbyLocked,
 		FreeIncubatorSlot = freeInc,
@@ -1342,8 +1428,8 @@ local function updateContextualHint(togglePulse: boolean?): ()
 	local ctx = gatherBeaconContext(latestOwnerState, nowClock)
 	local bState = UIController.ComputeBeaconState(latestOwnerState, ctx)
 	currentBeaconState = bState
-	if bState.ActionKind == "CrackMeteor" and bar ~= nil then
-		bar:SetAttribute("ActiveMeteorName", if ctx.NearbyMeteorModel ~= nil then ctx.NearbyMeteorModel.Name else "")
+	if bar ~= nil then
+		bar:SetAttribute("ActiveMeteorUID", if bState.ActionKind == "CrackMeteor" then (bState.ActionItemUID or "") else "")
 	end
 
 	label.Text = bState.Text
@@ -3118,6 +3204,57 @@ function UIController.Init(self: typeof(UIController)): ()
 	hTextConstraint.Parent = hLabel
 	hintLabel = hLabel
 
+	local function dispatchBeaconCrack(expectedUID: string?, handler: ((Model, string?) -> boolean)?): boolean
+		if typeof(expectedUID) ~= "string" or expectedUID == "" or handler == nil then
+			updateContextualHint(false)
+			SoundController.Play("Error")
+			UIController.ShowToast("Meteor is no longer available — Beacon updated!", "Warn")
+			return false
+		end
+
+		local player = Players.LocalPlayer
+		local char = if player ~= nil then player.Character else nil
+		local rootPart = if char ~= nil then char:FindFirstChild("HumanoidRootPart") else nil
+		if player == nil or rootPart == nil or not rootPart:IsA("BasePart") then
+			updateContextualHint(false)
+			SoundController.Play("Error")
+			UIController.ShowToast("Move closer to an active Meteor!", "Warn")
+			return false
+		end
+
+		local matchedModel: Model? = nil
+		local upgrades = if latestOwnerState ~= nil then latestOwnerState.Upgrades else {}
+		for _, inst in ipairs(CollectionService:GetTagged(Constants.TAG_ACTIVE_METEOR)) do
+			if inst:IsA("Model") and inst:GetAttribute("MeteorUID") == expectedUID then
+				local prompt = inst:FindFirstChild("RescuePrompt", true)
+				local promptEnabled = prompt ~= nil and prompt:IsA("ProximityPrompt") and prompt.Enabled
+				local isStarter = inst:GetAttribute("IsStarter") == true
+				local ownerId = inst:GetAttribute("OwnerUserId")
+				local luredBy = inst:GetAttribute("LuredByUserId")
+				local starterOk = not isStarter or ownerId == player.UserId
+				local lureOk = typeof(luredBy) ~= "number" or luredBy == 0 or luredBy == player.UserId
+				local rawTrait = inst:GetAttribute("Trait")
+				local mDef = if typeof(rawTrait) == "string" then (MeteorConfig.ById :: { [string]: Types.MeteorTraitDefinition })[rawTrait] else nil
+				local toolOk = mDef ~= nil and (mDef.RequiredUpgradeId == nil or upgrades[mDef.RequiredUpgradeId] == true)
+				local dist = (rootPart.Position - inst:GetPivot().Position).Magnitude
+				if promptEnabled and starterOk and lureOk and toolOk and dist <= Constants.MAX_CRACK_START_DISTANCE then
+					matchedModel = inst
+				end
+				break
+			end
+		end
+
+		if matchedModel == nil then
+			updateContextualHint(false)
+			SoundController.Play("Error")
+			UIController.ShowToast("Meteor is no longer available — Beacon updated!", "Warn")
+			return false
+		end
+
+		return handler(matchedModel, expectedUID)
+	end
+	beaconCrackDispatcher = dispatchBeaconCrack
+
 	local bActionBtn = makeTextButton(hintFrame, "BeaconActionBtn", "Hatch Ready", PALETTE.StarlightGold, PALETTE.PanelDark, UDim2.fromOffset(106, 44), 12)
 	bActionBtn.AnchorPoint = Vector2.new(1, 0.5)
 	bActionBtn.Position = UDim2.new(1, -4, 0.5, 0)
@@ -3158,13 +3295,7 @@ function UIController.Init(self: typeof(UIController)): ()
 				plotActionRemote:FireServer("PlaceInPen", st.ActionTargetId, st.ActionItemUID)
 			end
 		elseif st.ActionKind == "CrackMeteor" then
-			local ctxNow = gatherBeaconContext(latestOwnerState, workspace:GetServerTimeNow())
-			if ctxNow.NearbyMeteorModel ~= nil and meteorActionHandler ~= nil then
-				meteorActionHandler(ctxNow.NearbyMeteorModel)
-			else
-				SoundController.Play("Error")
-				UIController.ShowToast("Move closer to an active Meteor!", "Warn")
-			end
+			dispatchBeaconCrack(st.ActionItemUID, meteorActionHandler)
 		end
 	end)
 	beaconActionButton = bActionBtn
@@ -3757,7 +3888,14 @@ function UIController.RunSelfTest(): number
 		end
 		for _, spec in ipairs({
 			{ W = 320, H = 568, Mode = "Touch" :: InputMode },
+			{ W = 560, H = 375, Mode = "Touch" :: InputMode },
+			{ W = 560, H = 375, Mode = "Keyboard" :: InputMode },
+			{ W = 560, H = 375, Mode = "Gamepad" :: InputMode },
+			{ W = 600, H = 375, Mode = "Touch" :: InputMode },
+			{ W = 600, H = 375, Mode = "Keyboard" :: InputMode },
+			{ W = 600, H = 375, Mode = "Gamepad" :: InputMode },
 			{ W = 667, H = 375, Mode = "Touch" :: InputMode },
+			{ W = 720, H = 480, Mode = "Keyboard" :: InputMode },
 			{ W = 1280, H = 720, Mode = "Keyboard" :: InputMode },
 			{ W = 1280, H = 720, Mode = "Gamepad" :: InputMode },
 		}) do
@@ -3765,8 +3903,8 @@ function UIController.RunSelfTest(): number
 			local regions = { gL.TravelBar, gL.Ledger, gL.UtilityBar, gL.Beacon }
 			for idxA = 1, #regions do
 				local rA = regions[idxA]
-				assert(rA.X >= 0 and (rA.X + rA.Width) <= spec.W, "HUD region stays in Safe Area width")
-				assert(rA.Y >= 0 and (rA.Y + rA.Height) <= spec.H, "HUD region stays in Safe Area height")
+				assert(rA.X >= 0 and (rA.X + rA.Width) <= spec.W, "HUD region stays in Safe Area width at " .. tostring(spec.W))
+				assert(rA.Y >= 0 and (rA.Y + rA.Height) <= spec.H, "HUD region stays in Safe Area height at " .. tostring(spec.H))
 				for idxB = idxA + 1, #regions do
 					assert(not rectsOverlap(rA, regions[idxB]), "HUD regions must never overlap at " .. tostring(spec.W) .. "x" .. tostring(spec.H))
 				end
@@ -3777,13 +3915,83 @@ function UIController.RunSelfTest(): number
 					assert(not rectsOverlap(rA, jumpZone), "Touch HUD clears bottom-right jump zone")
 				end
 			end
+			-- Verify right-aligned 106px BeaconActionBtn fits completely inside Beacon and viewport bounds
+			local actionBtnLeft = gL.Beacon.X + gL.Beacon.Width - 110
+			local actionBtnRight = gL.Beacon.X + gL.Beacon.Width - 4
+			assert(actionBtnLeft >= gL.Beacon.X + 44 and actionBtnRight <= spec.W, "BeaconActionBtn must not clip at " .. tostring(spec.W))
 			if spec.Mode ~= "Touch" and spec.W >= 1280 then
 				assert(gL.Ledger.Y >= spec.H - 80 and gL.UtilityBar.Y >= spec.H - 80, "Desktop pins Coin Ledger & UtilityBar in lower-left corner")
 			end
 		end
 
-		-- S6-ART-03: verify Observatory Beacon state transitions (Meteor, Locked Meteor, Hatch Ready, Out-of-Range, Incubate)
+		-- Review #045: verify SetInputMode switching keeps all illustrated HUD buttons >= 44x44
+		for _, modeSwitch in ipairs({ "Touch" :: InputMode, "Keyboard" :: InputMode, "Gamepad" :: InputMode }) do
+			UIController.SetInputMode(modeSwitch)
+			for _, navBtn in ipairs({ hubButton, ranchButton, bagButton, guideButton, settingsButton }) do
+				assert(navBtn ~= nil and navBtn.AbsoluteSize.X >= 44 and navBtn.AbsoluteSize.Y >= 44, "HUD button >= 44x44 in " .. modeSwitch)
+			end
+		end
+		UIController.SetInputMode(savedMode)
+
+		-- S6-ART-03 / Review #045: verify claimed/blocked meteor filtering, priority order, and target revalidation
 		do
+			local selClaimedSkipped, locked1 = UIController.SelectBeaconMeteorCandidate({
+				{
+					UID = "m-claimed",
+					Trait = "Ember",
+					Position = Vector3.new(2, 0, 0),
+					IsStarter = false,
+					OwnerUserId = 0,
+					LuredByUserId = 0,
+					PromptEnabled = false,
+				},
+				{
+					UID = "m-open",
+					Trait = "Ember",
+					Position = Vector3.new(10, 0, 0),
+					IsStarter = false,
+					OwnerUserId = 0,
+					LuredByUserId = 0,
+					PromptEnabled = true,
+				},
+			}, 123, Vector3.zero, {})
+			assert(selClaimedSkipped ~= nil and selClaimedSkipped.UID == "m-open" and locked1 == nil, "Claimed meteor with disabled RescuePrompt is skipped in favor of open meteor")
+
+			local selOnlyClaimed = UIController.SelectBeaconMeteorCandidate({
+				{
+					UID = "m-claimed-only",
+					Trait = "Ember",
+					Position = Vector3.new(2, 0, 0),
+					IsStarter = false,
+					OwnerUserId = 0,
+					LuredByUserId = 0,
+					PromptEnabled = false,
+				},
+			}, 123, Vector3.zero, {})
+			assert(selOnlyClaimed == nil, "Disabled RescuePrompt alone never offers Crack Meteor")
+
+			local selPreferEligible, locked2 = UIController.SelectBeaconMeteorCandidate({
+				{
+					UID = "m-astral-locked",
+					Trait = "Astral",
+					Position = Vector3.new(3, 0, 0),
+					IsStarter = false,
+					OwnerUserId = 0,
+					LuredByUserId = 0,
+					PromptEnabled = true,
+				},
+				{
+					UID = "m-ember-open",
+					Trait = "Ember",
+					Position = Vector3.new(12, 0, 0),
+					IsStarter = false,
+					OwnerUserId = 0,
+					LuredByUserId = 0,
+					PromptEnabled = true,
+				},
+			}, 123, Vector3.zero, {})
+			assert(selPreferEligible ~= nil and selPreferEligible.UID == "m-ember-open" and locked2 == nil, "Eligible enabled meteor takes priority over closer tool-locked meteor")
+
 			local baseDto: Types.OwnerStateDTO = {
 				Revision = 10,
 				Coins = 100,
@@ -3801,16 +4009,18 @@ function UIController.RunSelfTest(): number
 			local bMeteor = UIController.ComputeBeaconState(baseDto, {
 				NowClock = 100,
 				ReadyIncubatorInRange = false,
+				NearbyMeteorUID = "m-1",
 				NearbyMeteorTrait = "Ember",
 				FreeIncubatorSlot = "Incubator_1",
 				FreeIncubatorInRange = false,
 				FreePenInRange = false,
 			})
-			assert(bMeteor.Visible and bMeteor.ActionKind == "CrackMeteor" and bMeteor.ActionLabel == "Crack Meteor", "Beacon shows Crack Meteor near Ember Meteor")
+			assert(bMeteor.Visible and bMeteor.ActionKind == "CrackMeteor" and bMeteor.ActionLabel == "Crack Meteor" and bMeteor.ActionItemUID == "m-1", "Beacon shows Crack Meteor with matching MeteorUID")
 
 			local bLocked = UIController.ComputeBeaconState(baseDto, {
 				NowClock = 100,
 				ReadyIncubatorInRange = false,
+				NearbyMeteorUID = "m-locked",
 				NearbyMeteorTrait = "Astral",
 				NearbyMeteorLockedUpgradeId = "StarCracker",
 				FreeIncubatorInRange = false,
@@ -3842,10 +4052,33 @@ function UIController.RunSelfTest(): number
 				NowClock = 100,
 				ReadyIncubatorSlot = "Incubator_1",
 				ReadyIncubatorInRange = true,
+				NearbyMeteorUID = "m-1",
+				NearbyMeteorTrait = "Ember",
 				FreeIncubatorInRange = false,
 				FreePenInRange = false,
 			})
-			assert(bHatchNear.Visible and bHatchNear.ActionKind == "Hatch" and bHatchNear.ActionLabel == "Hatch Ready" and bHatchNear.PulseAmber, "Beacon shows amber Hatch Ready in range")
+			assert(bHatchNear.Visible and bHatchNear.ActionKind == "Hatch" and bHatchNear.ActionLabel == "Hatch Ready" and bHatchNear.PulseAmber, "In-range Hatch Ready stays priority #1 over nearby meteor")
+
+			local bReadyRemotePlusMeteor = UIController.ComputeBeaconState(readyDto, {
+				NowClock = 100,
+				ReadyIncubatorSlot = "Incubator_1",
+				ReadyIncubatorInRange = false,
+				NearbyMeteorUID = "m-1",
+				NearbyMeteorTrait = "Ember",
+				FreeIncubatorInRange = false,
+				FreePenInRange = false,
+			})
+			assert(bReadyRemotePlusMeteor.Visible and bReadyRemotePlusMeteor.ActionKind == "CrackMeteor" and bReadyRemotePlusMeteor.ActionItemUID == "m-1", "Out-of-range ready hatch does not hide nearby Crack Meteor")
+
+			local bReadyRemotePlusIncubate = UIController.ComputeBeaconState(readyDto, {
+				NowClock = 100,
+				ReadyIncubatorSlot = "Incubator_1",
+				ReadyIncubatorInRange = false,
+				FreeIncubatorSlot = "Incubator_2",
+				FreeIncubatorInRange = true,
+				FreePenInRange = false,
+			})
+			assert(bReadyRemotePlusIncubate.Visible and bReadyRemotePlusIncubate.ActionKind == "Incubate", "Out-of-range ready hatch does not hide nearby Incubate Pod")
 
 			local bHatchFar = UIController.ComputeBeaconState(readyDto, {
 				NowClock = 100,
@@ -3854,7 +4087,57 @@ function UIController.RunSelfTest(): number
 				FreeIncubatorInRange = false,
 				FreePenInRange = false,
 			})
-			assert(bHatchFar.Visible and bHatchFar.ActionKind == nil and string.find(bHatchFar.Text, "Head to your Incubator", 1, true) ~= nil and bHatchFar.PulseAmber, "Beacon shows out-of-range Head to your Incubator hint")
+			assert(bHatchFar.Visible and bHatchFar.ActionKind == nil and string.find(bHatchFar.Text, "Head to your Incubator", 1, true) ~= nil and bHatchFar.PulseAmber, "Beacon falls back to out-of-range Head to your Incubator hint when no local action exists")
+
+			-- Live dispatchBeaconCrack target revalidation test (if character spawned)
+			local lpChar = Players.LocalPlayer and Players.LocalPlayer.Character
+			local lpRoot = if lpChar ~= nil then lpChar:FindFirstChild("HumanoidRootPart") else nil
+			if lpRoot ~= nil and lpRoot:IsA("BasePart") and beaconCrackDispatcher ~= nil then
+				local function makeTempMeteor(uid: string, offset: Vector3): (Model, ProximityPrompt)
+					local m = Instance.new("Model")
+					m.Name = "TestBeaconMeteor_" .. uid
+					local p = Instance.new("Part")
+					p.Anchored = true
+					p.CanCollide = false
+					p.Size = Vector3.new(1, 1, 1)
+					p.CFrame = CFrame.new((lpRoot :: BasePart).Position + offset)
+					p.Parent = m
+					m.PrimaryPart = p
+					local pr = Instance.new("ProximityPrompt")
+					pr.Name = "RescuePrompt"
+					pr.Enabled = true
+					pr.Parent = p
+					m:SetAttribute("MeteorUID", uid)
+					m:SetAttribute("Trait", "Ember")
+					m:SetAttribute("IsStarter", false)
+					m:SetAttribute("OwnerUserId", 0)
+					m:SetAttribute("LuredByUserId", 0)
+					CollectionService:AddTag(m, Constants.TAG_ACTIVE_METEOR)
+					m.Parent = workspace
+					return m, pr
+				end
+
+				local tm1, tp1 = makeTempMeteor("test-m1", Vector3.new(2, 0, 0))
+				local tm2, _ = makeTempMeteor("test-m2", Vector3.new(6, 0, 0))
+				local prevDto = latestOwnerState
+				latestOwnerState = baseDto
+				updateContextualHint(false)
+				assert(hintBarFrame ~= nil and hintBarFrame:GetAttribute("ActiveMeteorUID") == "test-m1", "Beacon targets nearest enabled test meteor")
+
+				-- Simulate another player claiming test-m1 before tap
+				tp1.Enabled = false
+				local spyCalled = false
+				local dispatched = beaconCrackDispatcher("test-m1", function()
+					spyCalled = true
+					return true
+				end)
+				assert(dispatched == false and spyCalled == false, "Tapped claimed meteor must not fire on a different meteor")
+				assert(hintBarFrame ~= nil and hintBarFrame:GetAttribute("ActiveMeteorUID") == "test-m2", "Failed tap refreshes Beacon to remaining open meteor")
+
+				tm1:Destroy()
+				tm2:Destroy()
+				latestOwnerState = prevDto
+			end
 		end
 		-- S6-ART-03: verify pure ComputeBagRowLayout invariants for portrait (320px -> 300px drawer) and wide drawers
 		for _, actionCount in ipairs({ 1, 2 }) do

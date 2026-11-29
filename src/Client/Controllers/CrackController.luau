@@ -669,9 +669,15 @@ function CrackController.Start(self: typeof(CrackController)): ()
 
 	buildFeelTimingUI()
 
-	UIController.SetMeteorActionHandler(function(meteorModel: Model): boolean
-		local prompt = meteorModel:FindFirstChildWhichIsA("ProximityPrompt", true)
-		if prompt == nil then
+	UIController.SetMeteorActionHandler(function(meteorModel: Model, expectedUID: string?): boolean
+		if meteorModel.Parent == nil or not CollectionService:HasTag(meteorModel, Constants.TAG_ACTIVE_METEOR) then
+			return false
+		end
+		if expectedUID ~= nil and meteorModel:GetAttribute("MeteorUID") ~= expectedUID then
+			return false
+		end
+		local prompt = meteorModel:FindFirstChild("RescuePrompt", true)
+		if prompt == nil or not prompt:IsA("ProximityPrompt") or not prompt.Enabled then
 			return false
 		end
 		return CrackController.TryStartFromPrompt(prompt)
