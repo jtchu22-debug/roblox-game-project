@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Starfall Ranch — S6-ART-03 Gameplay HUD Mockups</title>
+<style>
+  :root {
+    --navy: #171d35;
+    --navy-inner: #222a4a;
+    --brass: #d2a452;
+    --cream: #f5f0e8;
+    --muted: #b9b4cd;
+    --gold: #ffcd2d;
+    --mint: #5fd791;
+    --cyan: #41d2ff;
+    --violet: #cd73ff;
+    --ember: #ff7850;
+  }
+  * { box-sizing: border-box; font-family: "Segoe UI", system-ui, sans-serif; }
+  body {
+    margin: 0; padding: 28px;
+    background: #0d1020; color: var(--cream);
+  }
+  h1 { margin: 0 0 6px; font-size: 24px; color: var(--gold); }
+  p.lead { margin: 0 0 24px; color: var(--muted); max-width: 920px; line-height: 1.45; }
+  h2 { margin: 28px 0 12px; font-size: 18px; color: var(--cyan); border-bottom: 1px solid #2b335c; padding-bottom: 6px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  .card { background: #13172b; border: 1px solid #2e3761; border-radius: 14px; padding: 14px; }
+  .card-title { font-size: 13px; font-weight: 700; color: var(--brass); margin-bottom: 10px; letter-spacing: 0.03em; }
+  .viewport {
+    position: relative; overflow: hidden; border-radius: 12px;
+    border: 2px solid #384375;
+    background: radial-gradient(circle at 55% 42%, #2b3f66 0%, #19223d 62%, #111629 100%);
+  }
+  .vp-desktop { width: 640px; height: 360px; } /* 1:2 scale of 1280x720 */
+  .vp-landscape { width: 667px; height: 375px; } /* 1:1 of 667x375 */
+  .vp-portrait { width: 320px; height: 568px; } /* 1:1 of 320x568 */
+
+  .world-prop {
+    position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%);
+    text-align: center; pointer-events: none; opacity: 0.92;
+  }
+  .world-prop img { width: 92px; height: 92px; filter: drop-shadow(0 10px 18px rgba(0,0,0,0.65)); }
+  .world-prop .prompt-tag {
+    margin-top: 6px; padding: 4px 10px; border-radius: 999px;
+    background: rgba(23,29,53,0.92); border: 1.5px solid var(--brass);
+    font-size: 11px; font-weight: 700; color: var(--cream); display: inline-block;
+  }
+
+  .hud-panel {
+    position: absolute; background: rgba(23,29,53,0.94);
+    border: 1.5px solid var(--brass); border-radius: 12px;
+    display: flex; align-items: center; gap: 6px; padding: 4px 8px;
+  }
+  .hud-btn {
+    background: var(--navy); border: 1.6px solid var(--brass); border-radius: 11px;
+    display: inline-flex; align-items: center; gap: 6px; padding: 0 8px;
+    color: var(--cream); font-weight: 700; font-size: 12px; height: 46px; min-width: 46px;
+  }
+  .hud-btn img { width: 24px; height: 24px; border-radius: 6px; flex-shrink: 0; }
+  .hud-btn.hub { border-color: var(--violet); }
+  .hud-btn.ranch { border-color: var(--mint); }
+  .hud-btn.bag { border-color: var(--cyan); }
+  .hud-btn.guide { border-color: var(--gold); }
+  .hud-btn.settings { justify-content: center; width: 46px; padding: 0; }
+
+  .ledger { gap: 8px; }
+  .ledger img { width: 26px; height: 26px; border-radius: 6px; }
+  .ledger-col { display: flex; flex-direction: column; line-height: 1.15; }
+  .ledger-top { display: flex; align-items: center; gap: 6px; }
+  .coins { color: var(--gold); font-weight: 800; font-size: 13px; }
+  .rate { background: var(--navy-inner); color: var(--mint); font-weight: 700; font-size: 11px; padding: 2px 6px; border-radius: 6px; }
+  .bag-cap { color: var(--cream); font-weight: 700; font-size: 11px; opacity: 0.9; }
+
+  .beacon {
+    justify-content: space-between; padding: 4px 6px 4px 8px;
+  }
+  .beacon.amber { border-color: var(--gold); box-shadow: 0 0 12px rgba(255,205,45,0.35); }
+  .beacon-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .beacon-left img { width: 28px; height: 28px; border-radius: 6px; flex-shrink: 0; }
+  .beacon-text { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .beacon-cta {
+    height: 36px; min-width: 88px; padding: 0 10px; border-radius: 9px; border: none;
+    font-weight: 800; font-size: 12px; color: var(--navy); cursor: default; flex-shrink: 0;
+  }
+
+  .touch-zone {
+    position: absolute; border: 1.5px dashed rgba(255,255,255,0.22); border-radius: 50%;
+    color: rgba(255,255,255,0.42); font-size: 10px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; pointer-events: none;
+  }
+  .touch-stick { left: 14px; bottom: 14px; width: 110px; height: 110px; }
+  .touch-jump { right: 14px; bottom: 14px; width: 96px; height: 96px; }
+</style>
+</head>
+<body>
+  <h1>Starfall Ranch — S6-ART-03 Gameplay HUD &amp; Observatory Beacon Mockups</h1>
+  <p class="lead">
+    Illustrates the Observatory navy-enamel + brass-trim HUD hierarchy using the 16 exported 256×256 PNG icons:
+    <strong>Travel Bar</strong> (Hub, Ranch, Settings) on the upper edge, <strong>Coin Ledger</strong> + <strong>Bag / Guide</strong>
+    in the lower-left corner on Desktop (or upper strip on Touch to keep thumbstick &amp; jump zones 100% clear), and the
+    <strong>Observatory Beacon</strong> context strip near a Meteor and near a Ready Incubator.
+  </p>
+
+  <h2>1. Context A — Near an Active Ember Meteor (1280×720 Desktop, 667×375 Landscape Touch, 320×568 Portrait Touch)</h2>
+  <div class="grid">
+    <!-- Desktop 1280x720 (scaled 50%) -->
+    <div class="card">
+      <div class="card-title">Desktop 1280×720 (1:2 scale) — Near Ember Meteor</div>
+      <div class="viewport vp-desktop">
+        <div class="world-prop">
+          <img src="../../tools/art/icons_png/meteors/Ember.png" alt="Ember Meteor" />
+          <div class="prompt-tag">[E] Rescue Ember Meteor</div>
+        </div>
+        <!-- Upper-Right TravelBar -->
+        <div style="position:absolute; right:8px; top:6px; display:flex; gap:5px;">
+          <div class="hud-btn hub" style="height:36px; font-size:11px;"><img src="../../tools/art/icons_png/nav/Hub.png" style="width:18px;height:18px;" />Hub</div>
+          <div class="hud-btn ranch" style="height:36px; font-size:11px;"><img src="../../tools/art/icons_png/nav/Ranch.png" style="width:18px;height:18px;" />Ranch</div>
+          <div class="hud-btn settings" style="height:36px; width:36px; min-width:36px;"><img src="../../tools/art/icons_png/nav/Settings.png" style="width:18px;height:18px;" /></div>
+        </div>
+        <!-- Lower-Left Ledger + Utility -->
+        <div class="hud-panel ledger" style="left:8px; bottom:8px; height:42px;">
+          <img src="../../tools/art/icons_png/nav/Shop.png" style="width:20px;height:20px;" />
+          <div class="ledger-col">
+            <div class="ledger-top"><span class="coins" style="font-size:11px;">1,450 Coins</span><span class="rate" style="font-size:10px;">+12/s</span></div>
+            <span class="bag-cap" style="font-size:10px;">Bag: 3/10</span>
+          </div>
+        </div>
+        <div style="position:absolute; left:186px; bottom:8px; display:flex; gap:5px;">
+          <div class="hud-btn bag" style="height:42px; font-size:11px;"><img src="../../tools/art/icons_png/nav/Bag.png" style="width:18px;height:18px;" />Bag (3)</div>
+          <div class="hud-btn guide" style="height:42px; font-size:11px;"><img src="../../tools/art/icons_png/nav/Guide.png" style="width:18px;height:18px;" />Guide</div>
+        </div>
+        <!-- Lower-Center Observatory Beacon -->
+        <div class="hud-panel beacon" style="right:8px; bottom:8px; width:266px; height:40px;">
+          <div class="beacon-left">
+            <img src="../../tools/art/icons_png/meteors/Ember.png" style="width:22px;height:22px;" />
+            <span class="beacon-text" style="font-size:11px;">Ember Meteor nearby</span>
+          </div>
+          <button class="beacon-cta" style="background:var(--gold); height:30px; min-width:82px; font-size:11px;">Crack Meteor</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Landscape Touch 667x375 -->
+    <div class="card">
+      <div class="card-title">Landscape Touch 667×375 — Near Ember Meteor (Thumbstick &amp; Jump Clear)</div>
+      <div class="viewport vp-landscape">
+        <div class="world-prop">
+          <img src="../../tools/art/icons_png/meteors/Ember.png" alt="Ember Meteor" />
+          <div class="prompt-tag">Tap to Rescue Ember Meteor</div>
+        </div>
+        <div class="touch-zone touch-stick">Thumbstick</div>
+        <div class="touch-zone touch-jump">Jump</div>
+        <!-- Top Row: Ledger | Utility | Travel -->
+        <div class="hud-panel ledger" style="left:8px; top:6px; width:248px; height:46px;">
+          <img src="../../tools/art/icons_png/nav/Shop.png" />
+          <div class="ledger-col">
+            <div class="ledger-top"><span class="coins">1,450 Coins</span><span class="rate">+12/s</span></div>
+            <span class="bag-cap">Bag: 3/10</span>
+          </div>
+        </div>
+        <div style="position:absolute; left:277px; top:6px; display:flex; gap:6px;">
+          <div class="hud-btn bag"><img src="../../tools/art/icons_png/nav/Bag.png" />Bag (3)</div>
+          <div class="hud-btn guide"><img src="../../tools/art/icons_png/nav/Guide.png" />Guide</div>
+        </div>
+        <div style="position:absolute; right:8px; top:6px; display:flex; gap:6px;">
+          <div class="hud-btn hub"><img src="../../tools/art/icons_png/nav/Hub.png" />Hub</div>
+          <div class="hud-btn ranch"><img src="../../tools/art/icons_png/nav/Ranch.png" />Ranch</div>
+          <div class="hud-btn settings"><img src="../../tools/art/icons_png/nav/Settings.png" /></div>
+        </div>
+        <!-- Bottom-Center Beacon between Touch Controls -->
+        <div class="hud-panel beacon" style="left:173px; bottom:10px; width:320px; height:44px;">
+          <div class="beacon-left">
+            <img src="../../tools/art/icons_png/meteors/Ember.png" />
+            <span class="beacon-text">Ember Meteor nearby</span>
+          </div>
+          <button class="beacon-cta" style="background:var(--gold);">Crack Meteor</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Portrait Touch 320x568 -->
+    <div class="card">
+      <div class="card-title">Portrait Touch 320×568 — Near Ember Meteor</div>
+      <div class="viewport vp-portrait">
+        <div class="world-prop" style="top:54%;">
+          <img src="../../tools/art/icons_png/meteors/Ember.png" alt="Ember Meteor" />
+          <div class="prompt-tag">Tap to Rescue</div>
+        </div>
+        <div class="touch-zone touch-stick">Thumbstick</div>
+        <div class="touch-zone touch-jump">Jump</div>
+        <!-- Row 1: TravelBar -->
+        <div style="position:absolute; right:8px; top:6px; display:flex; gap:6px;">
+          <div class="hud-btn hub" style="width:96px;"><img src="../../tools/art/icons_png/nav/Hub.png" />Hub</div>
+          <div class="hud-btn ranch" style="width:104px;"><img src="../../tools/art/icons_png/nav/Ranch.png" />Ranch</div>
+          <div class="hud-btn settings"><img src="../../tools/art/icons_png/nav/Settings.png" /></div>
+        </div>
+        <!-- Row 2: Ledger + Utility -->
+        <div class="hud-panel ledger" style="left:8px; top:58px; width:146px; height:46px; padding:4px 6px;">
+          <img src="../../tools/art/icons_png/nav/Shop.png" style="width:22px;height:22px;" />
+          <div class="ledger-col">
+            <span class="coins" style="font-size:11px;">1,450</span>
+            <span class="bag-cap" style="font-size:10px;">+12/s • 3/10</span>
+          </div>
+        </div>
+        <div style="position:absolute; right:8px; top:58px; display:flex; gap:6px;">
+          <div class="hud-btn bag" style="width:74px; padding:0 6px; font-size:11px;"><img src="../../tools/art/icons_png/nav/Bag.png" style="width:20px;height:20px;" />Bag</div>
+          <div class="hud-btn guide" style="width:72px; padding:0 6px; font-size:11px;"><img src="../../tools/art/icons_png/nav/Guide.png" style="width:20px;height:20px;" />Guide</div>
+        </div>
+        <!-- Row 3: Beacon -->
+        <div class="hud-panel beacon" style="left:8px; top:110px; width:304px; height:44px;">
+          <div class="beacon-left">
+            <img src="../../tools/art/icons_png/meteors/Ember.png" />
+            <span class="beacon-text">Ember Meteor nearby</span>
+          </div>
+          <button class="beacon-cta" style="background:var(--gold);">Crack Meteor</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>2. Context B — Near a Ready Incubator (In-Range Hatch Ready vs. Out-of-Range Head to Incubator)</h2>
+  <div class="grid">
+    <!-- Landscape Touch 667x375 Ready Incubator -->
+    <div class="card">
+      <div class="card-title">Landscape Touch 667×375 — In Range of Ready Incubator (Amber Pulse)</div>
+      <div class="viewport vp-landscape">
+        <div class="world-prop">
+          <img src="../../tools/art/icons_png/upgrades/Incubator.png" alt="Ready Incubator" />
+          <div class="prompt-tag" style="border-color:var(--gold); color:var(--gold);">[E] Hatch Ready!</div>
+        </div>
+        <div class="touch-zone touch-stick">Thumbstick</div>
+        <div class="touch-zone touch-jump">Jump</div>
+        <div class="hud-panel ledger" style="left:8px; top:6px; width:248px; height:46px;">
+          <img src="../../tools/art/icons_png/nav/Shop.png" />
+          <div class="ledger-col">
+            <div class="ledger-top"><span class="coins">1,890 Coins</span><span class="rate">+15/s</span></div>
+            <span class="bag-cap">Bag: 4/10 (+1 Inc)</span>
+          </div>
+        </div>
+        <div style="position:absolute; left:277px; top:6px; display:flex; gap:6px;">
+          <div class="hud-btn bag"><img src="../../tools/art/icons_png/nav/Bag.png" />Bag (4)</div>
+          <div class="hud-btn guide"><img src="../../tools/art/icons_png/nav/Guide.png" />Guide</div>
+        </div>
+        <div style="position:absolute; right:8px; top:6px; display:flex; gap:6px;">
+          <div class="hud-btn hub"><img src="../../tools/art/icons_png/nav/Hub.png" />Hub</div>
+          <div class="hud-btn ranch"><img src="../../tools/art/icons_png/nav/Ranch.png" />Ranch</div>
+          <div class="hud-btn settings"><img src="../../tools/art/icons_png/nav/Settings.png" /></div>
+        </div>
+        <div class="hud-panel beacon amber" style="left:173px; bottom:10px; width:320px; height:44px;">
+          <div class="beacon-left">
+            <img src="../../tools/art/icons_png/upgrades/Incubator.png" />
+            <span class="beacon-text" style="color:var(--gold);">Hatch Ready at your Incubator!</span>
+          </div>
+          <button class="beacon-cta" style="background:var(--gold);">Hatch Ready</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Portrait Touch 320x568 Out-of-Range Ready Incubator -->
+    <div class="card">
+      <div class="card-title">Portrait Touch 320×568 — Out of Range (Compact Hint)</div>
+      <div class="viewport vp-portrait">
+        <div class="world-prop" style="top:54%;">
+          <img src="../../tools/art/icons_png/nav/Hub.png" alt="Observatory Hub" />
+          <div class="prompt-tag">Observatory Hub</div>
+        </div>
+        <div class="touch-zone touch-stick">Thumbstick</div>
+        <div class="touch-zone touch-jump">Jump</div>
+        <div style="position:absolute; right:8px; top:6px; display:flex; gap:6px;">
+          <div class="hud-btn hub" style="width:96px;"><img src="../../tools/art/icons_png/nav/Hub.png" />Hub</div>
+          <div class="hud-btn ranch" style="width:104px;"><img src="../../tools/art/icons_png/nav/Ranch.png" />Ranch</div>
+          <div class="hud-btn settings"><img src="../../tools/art/icons_png/nav/Settings.png" /></div>
+        </div>
+        <div class="hud-panel ledger" style="left:8px; top:58px; width:146px; height:46px; padding:4px 6px;">
+          <img src="../../tools/art/icons_png/nav/Shop.png" style="width:22px;height:22px;" />
+          <div class="ledger-col">
+            <span class="coins" style="font-size:11px;">1,890</span>
+            <span class="bag-cap" style="font-size:10px;">+15/s • 4/10</span>
+          </div>
+        </div>
+        <div style="position:absolute; right:8px; top:58px; display:flex; gap:6px;">
+          <div class="hud-btn bag" style="width:74px; padding:0 6px; font-size:11px;"><img src="../../tools/art/icons_png/nav/Bag.png" style="width:20px;height:20px;" />Bag</div>
+          <div class="hud-btn guide" style="width:72px; padding:0 6px; font-size:11px;"><img src="../../tools/art/icons_png/nav/Guide.png" style="width:20px;height:20px;" />Guide</div>
+        </div>
+        <div class="hud-panel beacon amber" style="left:8px; top:110px; width:304px; height:44px;">
+          <div class="beacon-left">
+            <img src="../../tools/art/icons_png/upgrades/Incubator.png" />
+            <span class="beacon-text" style="color:var(--gold);">Head to your Incubator — Hatch Ready!</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

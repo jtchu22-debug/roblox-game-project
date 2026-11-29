@@ -669,6 +669,14 @@ function CrackController.Start(self: typeof(CrackController)): ()
 
 	buildFeelTimingUI()
 
+	UIController.SetMeteorActionHandler(function(meteorModel: Model): boolean
+		local prompt = meteorModel:FindFirstChildWhichIsA("ProximityPrompt", true)
+		if prompt == nil then
+			return false
+		end
+		return CrackController.TryStartFromPrompt(prompt)
+	end)
+
 	if lifecycleConn == nil then
 		lifecycleConn = meteorLifecycleEvent.OnClientEvent:Connect(function(payload: { [string]: any })
 			if typeof(payload) ~= "table" then
